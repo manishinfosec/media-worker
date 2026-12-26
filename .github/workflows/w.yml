@@ -1,0 +1,53 @@
+name: w
+run-name: w
+on:
+  workflow_dispatch:
+    inputs:
+      j: { required: true }
+      n: { required: true }
+permissions:
+  contents: write
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      m: ${{ steps.m.outputs.m }}
+    steps:
+      - id: m
+        env:
+          N: ${{ github.event.inputs.n }}
+        run: |
+          case "$N" in ''|*[!0-9]*) exit 1;; esac
+          [ "$N" -ge 1 ] && [ "$N" -le 12 ] || exit 1
+          echo "m=[$(seq -s, 0 $((N-1)))]" >> "$GITHUB_OUTPUT"
+  b:
+    needs: a
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        i: ${{ fromJSON(needs.a.outputs.m) }}
+    steps:
+      - env:
+          K: ${{ secrets.K }}
+          GH_TOKEN: ${{ github.token }}
+          J: ${{ github.event.inputs.j }}
+          N: ${{ github.event.inputs.n }}
+          I: ${{ matrix.i }}
+          R: ${{ github.repository }}
+        run: |
+          set -eu
+          case "$J" in ''|*[!0-9]*) exit 1;; esac
+          d="$(mktemp -d)"; cd "$d"
+          u="$(gh api "repos/$R/releases/$J" --jq '.assets[]|select(.name=="in").url')"
+          gh api -H 'Accept: application/octet-stream' "$u" > in 2>/dev/null
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in in -pass env:K 2>/dev/null | tar xz >/dev/null 2>&1
+          k="$K"; unset K
+          t="$GH_TOKEN"; unset GH_TOKEN
+          bash ./go.sh "$I" "$N" > log 2>&1 || true
+          [ -f out ] && n="o$I" || { mv log out; n="e$I"; }
+          K="$k" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in out -out "$n" -pass env:K
+          GH_TOKEN="$t" gh api -X POST "https://uploads.github.com/repos/$R/releases/$J/assets?name=$n" -H 'Content-Type: application/octet-stream' --input "$n" >/dev/null 2>&1
+          rm -rf "$d"
